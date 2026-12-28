@@ -76,6 +76,19 @@ class Operations(unittest.TestCase):
         self.simulate("memory")
         self.assertEqual(self.client.post(path + "/approve").status_code, 409)
 
+    def test_source_filter(self):
+        self.simulate('pool')
+        token = self.client.post('/api/keys',json={'name':'reader'}).json()['token']
+        self.client.post('/api/ingest',headers={'Authorization':'Bearer '+token},
+            json={'events':[{'service':'Order','message':'SDK test','level':'error','latency':900}]}).raise_for_status()
+        data = self.client.get('/api/overview?source=ingest').json()
+        self.assertEqual(len(data['services']),1)
+        self.assertEqual(len(data['series']),1)
+        self.assertEqual(len(data['incidents']),1)
+        self.assertEqual(data['incidents'][0]['source'],'ingest')
+        self.assertEqual(len(self.client.get('/api/logs?source=ingest').json()),1)
+        self.assertEqual(len(self.client.get('/api/metrics?source=simulation').json()['services']),6)
+
     def test_external_data_isolation(self):
         token = self.client.post("/api/keys", json={"name": "test"}).json()["token"]
         headers = {"Authorization": "Bearer " + token}

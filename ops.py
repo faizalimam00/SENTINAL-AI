@@ -228,11 +228,11 @@ def ingest(data: Batch, u=Depends(key_user)):
 
 @router.get("/logs")
 def logs(q: str = Query("", max_length=180), service: str = "", level: str = "",
-         trace_id: str = "", limit: int = Query(250, ge=1, le=1000), u=analyst):
+         trace_id: str = "", limit: int = Query(250, ge=1, le=1000), u=analyst, source: str = ""):
     sql = """SELECT id,time,service,level,message,latency,trace_id,source,span_id,parent_id,cpu,memory
              FROM events WHERE org=?"""
     args = [u["org"]]
-    for col, val in (("service", service), ("level", level), ("trace_id", trace_id)):
+    for col, val in (("service", service), ("level", level), ("trace_id", trace_id), ("source", source)):
         if val:
             sql += f" AND {col}=?"
             args.append(val)
@@ -259,9 +259,9 @@ def _public(row, u):
     return result
 
 
-def _metrics(c, org):
-    rows = c.execute("""SELECT time,service,latency,level,cpu,memory FROM events WHERE org=?
-                        ORDER BY time DESC,id DESC LIMIT 3000""", (org,))
+def _metrics(c, org, source=""):
+    rows = c.execute("""SELECT time,service,latency,level,cpu,memory FROM events WHERE org=? AND (?='' OR source=?)
+                        ORDER BY time DESC,id DESC LIMIT 3000""", (org,source,source))
     series, latest = defaultdict(list), defaultdict(list)
     for r in rows:
         if len(series) < 60 or r["time"] in series:
@@ -290,21 +290,21 @@ def _metrics(c, org):
 
 
 @router.get("/metrics")
-def metrics(u=viewer):
+def metrics(u=viewer, source: str = ""):
     with db() as c:
-        return _metrics(c, u["org"])
+        return _metrics(c, u["org"], source)
 
 
 @router.get("/overview")
-def overview(u=viewer):
+def overview(u=viewer, source: str = ""):
     with db() as c:
         org = u["org"]
-        rows = c.execute("""SELECT * FROM incidents WHERE org=? ORDER BY
-                            status='resolved', id DESC LIMIT 200""", (org,)).fetchall()
+        rows = c.execute("""SELECT * FROM incidents WHERE org=? AND (?='' OR source=?) ORDER BY
+                            status='resolved', id DESC LIMIT 200""", (org,source,source)).fetchall()
         stats = c.execute("""SELECT avg((julianday(created_at)-julianday(first_seen))*86400),
-            avg((julianday(resolved_at)-julianday(created_at))*86400) FROM incidents WHERE org=?""",
-            (org,)).fetchone()
-        return dict(**_metrics(c, org), incidents=[_public(r, u) for r in rows],
+            avg((julianday(resolved_at)-julianday(created_at))*86400) FROM incidents WHERE org=? AND (?='' OR source=?)""",
+            (org,source,source)).fetchone()
+        return dict(**_metrics(c, org, source), incidents=[_public(r, u) for r in rows],
                     mttd=round(stats[0] or 0, 3), mttr=round(stats[1] or 0, 3))
 
 

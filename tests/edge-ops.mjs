@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {operations} from '../edge/operations.mjs'
+import {operations} from '../web/engine/operations.mjs'
 
 function workspace() {
   const state = { plan:'free', threshold:10, retention:7, members:[{name:'Sam'}], audit:[], outbox:[] }

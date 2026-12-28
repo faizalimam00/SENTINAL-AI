@@ -9,7 +9,7 @@ class ModelParity(unittest.TestCase):
     def test_worker_matches_sklearn(self):
         rng=np.random.default_rng(404)
         x=rng.normal([125,2,40,53],[100,3,25,30],(150,4)).clip(0)
-        js="""import {margin} from './edge/forest.mjs'
+        js="""import {margin} from './web/engine/forest.mjs'
         import {readFileSync} from 'node:fs'
         console.log(JSON.stringify(JSON.parse(readFileSync(0,'utf8')).map(margin)))"""
         output=subprocess.check_output(['node','--input-type=module','-e',js],

@@ -188,3 +188,68 @@ dialog ol{margin:0;padding-left:22px}
 #settings output:not([hidden]){display:block;border-color:var(--accent);background:var(--soft);user-select:all}
 #settings a{color:var(--accent)}
 #settings form{align-items:end}
+
+/* Workspace entry */
+.welcome{min-height:100dvh;display:grid;grid-template-columns:1.1fr 1fr}
+.intro{padding:5vh clamp(30px,6vw,112px);background:radial-gradient(ellipse at 95% 25%,#4535aa66,transparent 54%),#14142b;color:#f9f9ff;display:flex;flex-direction:column;justify-content:center;gap:clamp(32px,7vh,88px)}
+.intro .brand{height:auto;padding:0}
+.intro .brand span,.intro .brand svg,.intro .eyebrow{color:#af9fff}
+.intro h1{font-size:clamp(35px,3.65vw,66px);letter-spacing:-.052em;line-height:1.1;margin-top:18px}
+.eyebrow,.mini-trace{letter-spacing:.09em;font:600 11px ui-monospace,monospace}
+.intro p{font-size:16px;max-width:420px;color:#c2c4de;line-height:1.65;margin:20px 0 25px}
+.launch{display:inline-flex;align-items:center;padding:13px 16px;gap:8px;border-radius:9px;font-weight:600}
+.intro .primary{background:#725bff}
+.intro a:hover{background:#ffffff24;color:white}
+.mini-trace{background:#ffffff08;border:1px solid #ffffff26;padding:21px 24px;border-radius:16px;max-width:480px;color:#babddb}
+.pulse-dot{background:#fa9276;width:6px;height:6px;border-radius:50%;box-shadow:0 0 0 4px #ff826524}
+.trace-preview{display:grid;grid-template-columns:90px 1fr 60px;align-items:center;gap:12px;margin-top:19px;letter-spacing:0;font-weight:400}
+.trace-preview i{height:7px;border-radius:4px;background:#9f90ff}
+.trace-preview:nth-child(4) i{background:#ff9276}
+.mini-trace .row:last-child{margin-top:20px;color:#ffc1af;letter-spacing:0;font:500 13px system-ui}
+.entry{display:grid;place-items:center;padding:32px 16px}
+#auth{width:min(410px,100%);min-width:0}
+#auth input,#auth .primary{padding:12px}
+#auth label{text-transform:none}
+#auth h1{line-height:1.1}
+.sourcebar{margin:-6px 0 16px;color:var(--muted)}
+.sourcebar select{padding:6px;color:var(--text)}
+.lab-grid{display:grid;grid-template-columns:minmax(275px, .8fr) minmax(340px,1.2fr);gap:20px;align-items:start}
+.lab-grid label{text-transform:none}
+.lab-grid textarea{font:12px/1.65 ui-monospace,monospace;background:var(--bg);resize:vertical;min-height:125px}
+.lab-grid summary{cursor:pointer;color:var(--accent)}
+#analysis,#problem,.case{overflow-wrap:anywhere}
+#analyze{margin-left:auto}
+.finding{background:var(--soft);padding:17px;border-radius:10px}
+.finding strong{color:var(--accent);font-size:12px;letter-spacing:.02em}
+.finding h3{margin:6px 0 14px;font-size:18px;line-height:1.35}
+.finding ul{padding-left:18px;margin:5px 0 15px}
+.finding.healthy{background:color-mix(in srgb,var(--green) 10%,transparent)}
+.finding.healthy strong{color:var(--green)}
+.spanline{display:grid;grid-template-columns:minmax(90px,1fr) minmax(40px,1.5fr) auto;align-items:center;gap:4px 12px;border-top:1px solid var(--border);padding:12px 0;font-size:13px;overflow-wrap:anywhere}
+.spanline>small{grid-column:1/-1}
+.spantrack{height:8px;border-radius:4px;background:var(--bg);overflow:hidden}
+.spantrack i{display:block;height:100%;border-radius:4px;background:currentColor}
+.brief-counts{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.brief-counts div{border-radius:10px;background:var(--bg);padding:14px;font-size:13px;color:var(--muted)}
+.brief-counts strong{display:block;font-size:26px;color:var(--text)}
+.case{display:grid;grid-template-columns:auto 1fr auto;text-align:left;gap:14px;padding:16px;line-height:1.55}
+.case small{margin:3px 0}
+@media(max-width:900px){
+ .welcome,.lab-grid{grid-template-columns:1fr}
+ .intro{padding:28px 6%;gap:25px}
+ .intro h1{font-size:33px}
+ .intro p{font-size:14px;margin:14px 0}
+ .mini-trace{display:none}
+ .entry{align-items:start}
+ .launch{padding:12px;font-size:13px}
+ #auth{padding:24px}
+}
+@media(max-width:600px){
+ .brief-counts{grid-template-columns:1fr 1fr}
+ .case{grid-template-columns:auto 1fr}
+ .case>strong{grid-column:2}
+ .heading{flex-wrap:wrap}
+ #comment{flex-wrap:wrap}
+ .lab-grid{grid-template-columns:minmax(0,1fr)}
+ .spanline{grid-template-columns:1.2fr 1fr auto}
+}

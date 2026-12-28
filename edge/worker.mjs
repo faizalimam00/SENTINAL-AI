@@ -1,5 +1,5 @@
 // Single Durable Object for the bounded public preview. Separate identity and tenant records.
-import {operations} from './operations.mjs'
+import {operations} from '../web/engine/operations.mjs'
 const encoder = new TextEncoder()
 const now = ()=>new Date().toISOString()
 const random = ()=>crypto.randomUUID()+crypto.randomUUID()

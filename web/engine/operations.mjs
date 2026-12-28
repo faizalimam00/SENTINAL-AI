@@ -152,7 +152,7 @@ function detect(batches, history, threshold) {
     const examples = abnormal.length ? abnormal : rows
     for (const r of examples) if (r.parent_id) parents.add(r.trace_id + '/' + r.parent_id)
     const sample = examples.reduce((a,b) => a.latency >= b.latency ? a : b)
-    suspects.push({ service, sample, reasons, severity: rate >= 50 || latency >= 2500 ? 'P1' : 'P2' })
+    suspects.push({ service, sample, reasons, score, severity: rate >= 50 || latency >= 2500 ? 'P1' : 'P2' })
   }
   const roots = suspects.filter(({sample:r}) => !parents.has(r.trace_id + '/' + r.span_id))
   return roots.length ? roots : suspects
@@ -170,16 +170,16 @@ function notify(state, row, label, created_at) {
 function record(state, rows, source, time, scan = true) {
   const op = state.ops, batches = groups(rows)
   const history = groups(op.events.filter(r => r.source === source && r.level === 'info'))
-  op.series.push({ time, ...aggregate(rows) })
+  op.series.push({ time, source, ...aggregate(rows) })
   op.series = op.series.slice(-120)
   op.events = rows.map(r => ({ ...r, source, time, id: ++op.eventId })).reverse().concat(op.events).slice(0,200)
-  const latest = new Map(op.latest.map(r => [r.name, r]))
+  const latest = new Map(op.latest.map(r => [(r.source||'simulation')+'/'+r.name, r]))
   for (const [name, values] of batches) {
     const stats = aggregate(values)
     const degraded = values.some(r => r.level !== 'info' || r.latency >= 750 || r.cpu >= 90 || r.memory >= 90)
     const status = stats.errors === values.length ? 'down' : degraded ? 'degraded' : 'healthy'
-    latest.delete(name)
-    latest.set(name, { name, time, status, ...stats, cpu: values[0].cpu, memory: values[0].memory,
+    latest.delete(source+'/'+name)
+    latest.set(source+'/'+name, { name, source, time, status, ...stats, cpu: values[0].cpu, memory: values[0].memory,
       depends_on: Object.hasOwn(services, name) ? [...services[name][2]] : [] })
   }
   op.latest = [...latest.values()].slice(-200)
@@ -314,7 +314,7 @@ function runbook(state, row, action, time) {
   return 'Approved. Three checkout probes passed. Resolved.'
 }
 
-function dispatch(state, u, path, method, body = {}, params = new URLSearchParams()) {
+function dispatch(state, u, path, method, body = {}, params = new URLSearchParams(), now = Date.now()) {
   const route = path.match(/^\/incidents\/(\d+)(?:\/(postmortem|comments|investigate|remediate|approve|reject))?$/)
   const trace = path.match(/^\/traces\/([^/]+)$/)
   const read = method === 'GET', post = method === 'POST'
@@ -330,7 +330,7 @@ function dispatch(state, u, path, method, body = {}, params = new URLSearchParam
     requireRole(['approve','reject'].includes(action) ? 'admin' : action === 'remediate' ? 'engineer' : 'analyst')
   } else return undefined
 
-  const now = Date.now(), time = iso(now), viewer = u.role === 'viewer'
+  const time = iso(now), viewer = u.role === 'viewer'
   const audit = (event, detail) => state.audit.unshift({ actor:u.email, event, detail, time })
   const op = refresh(state, now)
   if (path === '/ingest') {
@@ -364,14 +364,17 @@ function dispatch(state, u, path, method, body = {}, params = new URLSearchParam
     const q = (params.get('q') || '').toLowerCase(), limit = Number(params.get('limit') ?? 250)
     check(q.length <= 180 && Number.isInteger(limit) && limit >= 1 && limit <= 1000, 'Invalid search')
     return op.events.filter(r => r.message.toLowerCase().includes(q) &&
-      ['service','level','trace_id'].every(k => !params.get(k) || params.get(k) === r[k])).slice(0,limit)
+      ['service','level','trace_id','source'].every(k => !params.get(k) || params.get(k) === r[k])).slice(0,limit)
   }
   if (path === '/overview' || path === '/metrics') {
     const order = Object.keys(services)
     const priority = r => order.includes(r.name) ? order.indexOf(r.name) : order.length
-    const metrics = { services: [...op.latest].sort((a,b) => priority(a)-priority(b)), series: op.series }
+    const source = params.get('source')
+    const matches = r=> !source || (r.source||'simulation') === source
+    const selected = op.latest.filter(matches)
+    const metrics = { services: [...new Map(selected.map(r=>[r.name,r])).values()].sort((a,b) => priority(a)-priority(b)), series: op.series.filter(matches) }
     if (path === '/metrics') return metrics
-    const incidents = op.incidents.map(r => visible(r, viewer)).sort((a,b) => Number(!!a.resolved_at)-Number(!!b.resolved_at))
+    const incidents = op.incidents.filter(matches).map(r => visible(r, viewer)).sort((a,b) => Number(!!a.resolved_at)-Number(!!b.resolved_at))
     const seconds = (end, start) => mean(incidents.filter(r => r[end]).map(r => Date.parse(r[end])-Date.parse(r[start]))) / 1000
     return { ...metrics, incidents, mttd: seconds('created_at','first_seen'), mttr: seconds('resolved_at','created_at') }
   }
@@ -423,8 +426,30 @@ function bound(op) {
   while (excess > 0 && op.incidents.length > 1) excess -= size(op.incidents.pop()) + 1
 }
 
-export function operations(state, u, path, method, body, params) {
-  const result = dispatch(state, u, path, method, body, params)
+export function operations(state, u, path, method, body, params, now) {
+  const result = dispatch(state, u, path, method, body, params, now)
   if (result !== undefined) bound(state.ops)
   return result
+}
+
+// Offline replay runs each trace independently. Never persist or send imported events.
+export function analyzeTrace(input,threshold=10) {
+  check(Array.isArray(input)&&input.length>0&&input.length<=200,'Use 1–200 spans')
+  check(Number.isInteger(threshold)&&threshold>=1&&threshold<=100,'Threshold must be 1–100')
+  const rows=input.map((row,i)=>{
+    try{return event(row)}catch(err){throw new Error('Span '+(i+1)+' · '+err.message)}
+  })
+  const traces=new Map()
+  for(const row of rows){
+    if(!traces.has(row.trace_id))traces.set(row.trace_id,[])
+    traces.get(row.trace_id).push(row)
+  }
+  return Array.from(traces,([id,spans])=>{
+    const findings=detect(groups(spans),new Map(),threshold).map(({service,sample,reasons,severity,score})=>{
+      const evidence=[service+' · '+sample.message,...reasons]
+      if(score>=0)evidence.push('Isolation Forest within baseline (margin '+score.toFixed(4)+'). Triggered by rules.')
+      return {service,severity,evidence,...rank(service,evidence)[0]}
+    })
+    return {id,spans,findings}
+  })
 }

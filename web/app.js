@@ -1,4 +1,9 @@
+import {lab,latencyView,saveText} from './lab.mjs'
+import {handoff,responseWindow} from './handoff.mjs'
+let source=''
 const glyphs = {
+  lab:'M9 3h6M10 3v7L4 20h16L14 10V3M8 14h8',
+  handoff:'M9 4H5v17h14V4h-4M9 2h6v5H9zM8 12h8M8 16h5',
   dashboard:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
   alert:'M10.3 4a2 2 0 0 1 3.4 0l8.1 14a2 2 0 0 1-1.7 3H3.9a2 2 0 0 1-1.7-3z M12 9v4m0 3v.3',
   services:'M12 2l9 5-9 5-9-5z M3 12l9 5 9-5 M3 17l9 5 9-5',
@@ -37,7 +42,7 @@ function toast(message) {
 
 const app=$('#app'),modal=$('#modal')
 let me, sandbox, data, page, metric='requests', range=60, revision=0, filter='', search='', logs={}
-const pages={dashboard:'Overview',alert:'Incidents',services:'Services',logs:'Logs',settings:'Settings'}
+const pages={dashboard:'Overview',alert:'Incidents',services:'Services',logs:'Logs',lab:'Trace lab',handoff:'Handoff',settings:'Settings'}
 const metrics={requests:'Requests',latency:'Latency',errors:'Errors'}
 const labels={healthy:'Healthy traffic',pool:'Connection pool exhaustion',timeout:'Payment timeout',memory:'Memory pressure',latency:'Latency spike',inventory:'Inventory failure',deploy:'Bad deployment',dependency:'Dependency outage'}
 const active=()=>data.incidents.filter(i=>i.status!=='resolved')
@@ -52,23 +57,29 @@ theme(localStorage.theme || 'light')
 async function api(path,method='GET',body){
   if(sandbox)return sandbox(path,method,body)
   const r=await fetch('/api'+path,{method,headers:{'Content-Type':'application/json','X-Sentinel':'1'},body:JSON.stringify(body),cache:'no-store'})
-  if(path==='/me'&&([404,405].includes(r.status)||r.headers.get('content-type')?.includes('text/html'))){
-    sandbox=(await import('./demo.js')).demo
-    return sandbox(path)
-  }
+  if(path==='/me'&&r.headers.get('content-type')?.includes('text/html'))throw Error('API unavailable')
   const result=await r.json().catch(()=>({}))
   if(r.status===401&&me)login()
   if(!r.ok)throw Error(result.detail||'Request failed ('+r.status+')')
   return result
 }
 function login(register=false){
-  revision++;data=null;search='';filter='';logs={}
+  source=''
   me=null;data=null;logs={};filter='';search='';revision++;modal.close();modal.innerHTML=''
-  app.innerHTML=`<div class="loading"><form id="auth" class="card stack">${brand}<h1>${register?'Create account':'Sign in'}</h1>
-  <small>Investigate checkout failures with synthetic telemetry. Use test data and a unique password.</small>
+  app.innerHTML=`<div class="welcome"><section class="intro">${brand}
+  <div class="intro-copy"><div class="eyebrow">INCIDENT INVESTIGATION</div>
+  <h1>Follow a failed checkout<br>to its source.</h1>
+  <p>Inspect a trace, check the evidence and test a recovery without touching production.</p>
+  <a class="primary launch" href="?demo=1">Explore live demo ${icon('arrow')}</a>
+  <a href="?demo=1#lab" class="launch">Open trace lab ${icon('spark')}</a></div>
+  <div class="mini-trace"><div class="row"><span class="pulse-dot"></span> EXAMPLE TRACE · CHECKOUT</div>
+  ${[['Gateway',3218],['Order',3169],['Payment',3102]].map(([n,t],i)=>`<div class="trace-preview"><span style="padding-left:${i*8}px">${n}</span><i style="width:${t/32.18}%"></i><span>${t} ms</span></div>`).join('')}
+  <div class="row">${icon('spark',15)} Payment provider timed out</div></div></section>
+  <div class="entry"><form id="auth" class="card stack"><h1>${register?'Create account':'Sign in'}</h1>
+  <small>Use a test email and a unique password. This preview is for synthetic data only.</small>
   ${register?'<label>Name<input name="name" required></label><label>Organization<input name="org_name" placeholder="Optional with an invite"></label><label>Invite code (optional)<input name="invite"></label>':''}
   <label>Email<input type="email" name="email" required></label><label>Password<input name="password" placeholder="At least 10 characters" minlength="10" type="password" autocomplete="${register?'new':'current'}-password" required></label>
-  <button class="primary">${register?'Register':'Sign in'}</button><button type="button" class="link" data-act="${register?'login':'register'}">${register?'Already registered? Sign in':'Create an account'}</button><a href="?demo=1" class="link">Try demo</a></form></div>`
+  <button class="primary">${register?'Register':'Sign in'}</button><button type="button" class="link" data-act="${register?'login':'register'}">${register?'Already registered? Sign in':'Create an account'}</button></form></div></div>`
 }
 async function start(){
   if(new URLSearchParams(location.search).get('demo')==='1')sandbox=(await import('./demo.js')).demo
@@ -96,16 +107,26 @@ async function render(quiet=false){
   if(!quiet){shell();app.className=''}
   const main=$('main')
   try{
-    const result=await api('/overview')
+    if(page==='lab')lab(main)
+    const result=await api('/overview'+(source?'?source='+source:''))
     if(seq!==revision||!me)return
     data=result
     $('#count').textContent=active().length||''
     $('[data-act="bell"]').classList.toggle('notice',!!active().length)
+    if(page==='lab')return
     if(page==='settings'){
       const {admin}=await import('./admin.js')
       return await admin(main,api,me,!!sandbox)
     }
-    if(!quiet||!$('#content'))main.innerHTML=`<div class="heading row"><h1>${pages[page]}</h1><span class="live">${sandbox?'Demo':'Live'}</span><div class="row actions">${btn('refresh','refresh','Refresh')}${engineer()?'<button class="primary" data-act="simulate">'+icon('bolt',16)+'Simulate</button>':''}</div></div><div id="content"></div>`
+    if(!quiet||!$('#content'))main.innerHTML=`<div class="heading row"><h1>${pages[page]}</h1><span class="live">${sandbox?'Demo':'Live'}</span><div class="row actions">${btn('refresh','refresh','Refresh')}${engineer()&&source!=='ingest'?'<button class="primary" data-act="simulate">'+icon('bolt',16)+'Simulate</button>':''}</div></div>
+    ${sandbox?'':'<div class="row sourcebar"><label for="source">Data source</label><select id="source"><option value="">All traffic</option><option value="simulation">Simulator</option><option value="ingest">SDK events</option></select></div>'}
+    <div id="content"></div>`
+    if($('#source'))$('#source').value=source
+    if(page==='handoff')handoff(main,data.incidents,me.org_name,saveText,esc)
+    if(source==='ingest'&&!data.series.length&&!data.incidents.length&&page!=='logs'&&page!=='handoff'){
+      $('#content').innerHTML='<div class="card panel stack"><h2>Waiting for SDK events</h2><p>Ask a workspace admin to generate an ingestion key under Settings. Send a sample from a server using the SDK. This view excludes all simulated activity.</p><div class="row wrap"><a class="link" href="#settings">Settings</a><a class="link" href="https://github.com/faizalimam00/SENTINAL-AI/blob/main/docs/integrations.md" target="_blank" rel="noopener">SDK instructions ↗</a></div></div>'
+      return
+    }
     if(page==='dashboard')overview()
     if(page==='alert')list(quiet)
     if(page==='services')services()
@@ -156,7 +177,7 @@ function overview(){
 const statuses=['open','acknowledged','investigating','resolved']
 function table(rows){
   return rows.length?`<div class="scroll"><table><thead><tr><th>Severity</th><th>Incident</th><th>Service</th><th>Status</th><th>Assignee</th><th>Created</th></tr></thead><tbody>
-  ${rows.map(i=>`<tr data-id="${i.id}"><td>${badge(i.severity)}</td><td><button class="title">${esc(i.title)}</button></td><td>${esc(i.service)}</td><td>${badge(i.status)}</td><td>${i.assignee?avatar(i.assignee)+' '+esc(i.assignee):'Unassigned'}</td><td title="${esc(i.created_at)}">${ago(i.created_at)}</td></tr>`).join('')}</tbody></table></div>`:'<p class="empty">No incidents found'+(!data.incidents.length&&engineer()?' · <button class="link" data-act="simulate">Simulate a fault to investigate</button>':'')+'</p>'
+  ${rows.map(i=>`<tr data-id="${i.id}"><td>${badge(i.severity)}</td><td><button class="title">${esc(i.title)}</button></td><td>${esc(i.service)}</td><td>${badge(i.status)}</td><td>${i.assignee?avatar(i.assignee)+' '+esc(i.assignee):'Unassigned'}</td><td title="${esc(i.created_at)}">${ago(i.created_at)}</td></tr>`).join('')}</tbody></table></div>`:'<p class="empty">No incidents found'+(!data.incidents.length&&engineer()&&source!=='ingest'?' · <button class="link" data-act="simulate">Simulate a fault to investigate</button>':'')+'</p>'
 }
 function list(quiet){
   if(!quiet||!$('#results'))$('#content').innerHTML=`<section class="card"><div class="row wrap panel"><input type="search" id="find" placeholder="Search incidents…" value="${esc(search)}"><select id="status" aria-label="Status"><option value="">All statuses</option>${options(statuses,filter)}</select></div><div id="results"></div></section>`
@@ -168,8 +189,10 @@ function services(){
 }
 async function logView(seq,quiet){
   if(!quiet||!$('#events'))$('#content').innerHTML=`<section class="card"><form class="panel row wrap" id="filters"><input name="q" placeholder="Search messages" value="${esc(logs.q)}"><select name="service" aria-label="Service"><option value="">All services</option>${options(data.services.map(s=>s.name),logs.service)}</select><select name="level" aria-label="Level"><option value="">All levels</option>${options(['info','warn','error'],logs.level)}</select><input name="trace_id" placeholder="Trace ID" value="${esc(logs.trace_id)}"><button>Apply</button><button type="button" class="link" data-act="reset">Clear</button></form><div id="events"></div></section>`
-  const rows=await api('/logs?'+new URLSearchParams(logs))
-  if(seq===revision)$('#events').innerHTML=rows.length?`<div class="scroll"><table><thead><tr><th>Time</th><th>Level</th><th>Service</th><th>Message</th><th>Latency</th><th>Trace ID</th><th>Span</th><th>Parent</th></tr></thead><tbody>${rows.map(e=>`<tr><td>${new Date(e.time).toLocaleString()}</td><td>${badge(e.level)}</td><td>${esc(e.service)}</td><td class="message">${esc(e.message)}</td><td>${fmt(e.latency)} ms</td><td><button class="link" data-trace="${esc(e.trace_id)}">${esc(e.trace_id)}</button></td><td>${esc(e.span_id)}</td><td>${esc(e.parent_id)}</td></tr>`).join('')}</tbody></table></div>`:'<p class="empty">No matching events</p>'
+  const rows=await api('/logs?'+new URLSearchParams({...logs,source}))
+  if(seq!==revision)return
+  const breakdown=logs.trace_id&&rows.length?'<div class="panel"><h2>Trace breakdown</h2>'+latencyView(rows)+'</div>':''
+  $('#events').innerHTML=breakdown+(rows.length?`<div class="scroll"><table><thead><tr><th>Time</th><th>Source</th><th>Level</th><th>Service</th><th>Message</th><th>Latency</th><th>Trace ID</th><th>Span</th><th>Parent</th></tr></thead><tbody>${rows.map(e=>`<tr><td>${new Date(e.time).toLocaleString()}</td><td>${esc(e.source)}</td><td>${badge(e.level)}</td><td>${esc(e.service)}</td><td class="message">${esc(e.message)}</td><td>${fmt(e.latency)} ms</td><td><button class="link" data-trace="${esc(e.trace_id)}">${esc(e.trace_id)}</button></td><td>${esc(e.span_id)}</td><td>${esc(e.parent_id)}</td></tr>`).join('')}</tbody></table></div>`:''+"<p class='empty'>No matching events in the retained window.</p>")
 }
 function show(title,body){
   modal.innerHTML=`<div class="row"><h2>${title}</h2>${btn('close','close','Close')}</div>${body}<div role="alert" class="red"></div>`
@@ -184,7 +207,7 @@ async function inspect(id){
   const action=(op,t,primary=false)=>`<button class="${primary?'primary':''}" data-op="${op}">${t}</button>`
   show('Incident #'+id,`<h1>${esc(i.title)}</h1>
   <div class="row wrap">${field('severity',['P0','P1','P2','P3','P4'])}${field('status',statuses)}${field('assignee',['',...members.map(m=>m.name)])}<button class="link" data-service="${esc(i.service)}">View logs ${icon('arrow')}</button></div>
-  <p>${esc(i.summary)}</p><small>${esc(i.source||'demo')} · ${i.occurrences||1} occurrence(s) · ${i.escalated_at?'Escalated':i.status==='open'?'Acknowledge within '+({P0:1,P1:5,P2:15,P3:60,P4:240}[i.severity])+' min':'Acknowledgement timer stopped'}</small>
+  <p>${esc(i.summary)}</p><small>${esc(i.source||'demo')} · ${i.occurrences||1} occurrence(s) · Response · ${responseWindow(i)}</small>
   <section class="card panel stack"><div class="row accent">${icon('spark')}<h2>Investigation</h2>${esc(i.confidence)}% heuristic score</div>
   <strong>Likely cause</strong>${esc(i.cause)}
   <strong>Evidence</strong><ol>${i.evidence.map(x=>'<li>'+esc(x)+'</li>').join('')}</ol>
@@ -201,7 +224,7 @@ async function inspect(id){
 async function update(op,body={}){
   await api('/incidents/'+current+(op?'/'+op:''),op?'POST':'PATCH',body)
   await inspect(current)
-  if(page!=='settings')await render(true)
+  if(page!=='settings'&&page!=='lab')await render(true)
 }
 function palette(bell=false){
   const items=bell?active():data.incidents
@@ -255,6 +278,7 @@ document.addEventListener('input',({target:t})=>{
   if(t.id==='find'){search=t.value;list(true)}
 })
 document.addEventListener('change',({target:t})=>{
+  if(t.id==='source'){source=t.value;logs={};search='';filter='';render()}
   if(t.id==='status'){filter=t.value;list(true)}
   if(t.id==='range'){range=Number(t.value);overview()}
   if(t.dataset.field)update('',{[t.dataset.field]:t.value||null}).catch(error)
