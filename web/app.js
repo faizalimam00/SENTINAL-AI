@@ -179,7 +179,7 @@ let current
 async function inspect(id){
   const [i,members]=await Promise.all([api('/incidents/'+id),api('/members').catch(()=>[me])])
   current=id
-  const field=(k,list)=>`<label>${k}<select data-field="${k}" ${me.role==='viewer'||i.status==='resolved'?'disabled':''}>${options(list,i[k])}</select></label>`
+  const field=(k,list)=>`<label>${k}<select data-field="${k}" ${!engineer()||i.status==='resolved'?'disabled':''}>${options(list,i[k])}</select></label>`
   const action=(op,t,primary=false)=>`<button class="${primary?'primary':''}" data-op="${op}">${t}</button>`
   show('Incident #'+id,`<h1>${esc(i.title)}</h1>
   <div class="row wrap">${field('severity',['P1','P2','P3','P4'])}${field('status',statuses)}${field('assignee',['',...members.map(m=>m.name)])}<button class="link" data-service="${esc(i.service)}">View logs ${icon('arrow')}</button></div>
