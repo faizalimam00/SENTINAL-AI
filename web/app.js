@@ -63,8 +63,9 @@ async function api(path,method='GET',body){
 }
 function login(register=false){
   revision++;data=null;search='';filter='';logs={}
-  me=null;modal.close()
+  me=null;data=null;logs={};filter='';search='';revision++;modal.close();modal.innerHTML=''
   app.innerHTML=`<div class="loading"><form id="auth" class="card stack">${brand}<h1>${register?'Create account':'Sign in'}</h1>
+  <small>Investigate checkout failures with synthetic telemetry. Use test data and a unique password.</small>
   ${register?'<label>Name<input name="name" required></label><label>Organization<input name="org_name" placeholder="Optional with an invite"></label><label>Invite code (optional)<input name="invite"></label>':''}
   <label>Email<input type="email" name="email" required></label><label>Password<input name="password" placeholder="At least 10 characters" minlength="10" type="password" autocomplete="${register?'new':'current'}-password" required></label>
   <button class="primary">${register?'Register':'Sign in'}</button><button type="button" class="link" data-act="${register?'login':'register'}">${register?'Already registered? Sign in':'Create an account'}</button><a href="?demo=1" class="link">Try demo</a></form></div>`
@@ -111,7 +112,7 @@ async function render(quiet=false){
     if(page==='logs'){if(me.role==='viewer')$('#content').textContent='Log access requires an analyst role or higher.';else await logView(seq,quiet)}
   }catch(e){toast(e.message);if(!quiet&&me&&!main.innerText)main.innerHTML='<button data-act="refresh">Retry</button>'}
 }
-const colors={healthy:'green',down:'red',degraded:'amber',requests:'accent',latency:'blue',errors:'red',P1:'red',P2:'amber',P3:'accent',resolved:'green',open:'red',error:'red',warn:'amber'}
+const colors={healthy:'green',down:'red',degraded:'amber',requests:'accent',latency:'blue',errors:'red',P0:'red',P1:'red',P2:'amber',P3:'accent',resolved:'green',open:'red',error:'red',warn:'amber'}
 const badge=v=>`<span class="badge ${colors[v]||'blue'}">${esc(v)}</span>`
 const fmt=n=>Math.round(n).toLocaleString()
 function plot(values,key,mini=false){
@@ -182,18 +183,18 @@ async function inspect(id){
   const field=(k,list)=>`<label>${k}<select data-field="${k}" ${!engineer()||i.status==='resolved'?'disabled':''}>${options(list,i[k])}</select></label>`
   const action=(op,t,primary=false)=>`<button class="${primary?'primary':''}" data-op="${op}">${t}</button>`
   show('Incident #'+id,`<h1>${esc(i.title)}</h1>
-  <div class="row wrap">${field('severity',['P1','P2','P3','P4'])}${field('status',statuses)}${field('assignee',['',...members.map(m=>m.name)])}<button class="link" data-service="${esc(i.service)}">View logs ${icon('arrow')}</button></div>
-  <p>${esc(i.summary)}</p>
-  <section class="card panel stack"><div class="row accent">${icon('spark')}<h2>Investigation</h2>${esc(i.confidence)}% confidence</div>
+  <div class="row wrap">${field('severity',['P0','P1','P2','P3','P4'])}${field('status',statuses)}${field('assignee',['',...members.map(m=>m.name)])}<button class="link" data-service="${esc(i.service)}">View logs ${icon('arrow')}</button></div>
+  <p>${esc(i.summary)}</p><small>${esc(i.source||'demo')} · ${i.occurrences||1} occurrence(s) · ${i.escalated_at?'Escalated':i.status==='open'?'Acknowledge within '+({P0:1,P1:5,P2:15,P3:60,P4:240}[i.severity])+' min':'Acknowledgement timer stopped'}</small>
+  <section class="card panel stack"><div class="row accent">${icon('spark')}<h2>Investigation</h2>${esc(i.confidence)}% heuristic score</div>
   <strong>Likely cause</strong>${esc(i.cause)}
   <strong>Evidence</strong><ol>${i.evidence.map(x=>'<li>'+esc(x)+'</li>').join('')}</ol>
   <strong>Recommended action</strong>${esc(i.recommendation)}
   <div class="row wrap">Remediation ${badge(i.action)}</div>
   ${me.role!=='viewer'&&i.status!=='resolved'?`<div class="row wrap">${action('investigate','Investigate')}${!engineer()||i.source==='ingest'?'':i.action==='pending'?me.role==='engineer'?'Waiting for admin approval':action('approve','Approve simulation',true)+action('reject','Reject'):action('remediate','Request remediation',true)}</div>`:''}</section>
   ${i.trace_id?`<p><button class="link" data-trace="${esc(i.trace_id)}">Inspect trace ${esc(i.trace_id)}</button></p>`:''}
-  ${i.candidates?.length?`<details><summary>Ranked hypotheses</summary>${i.candidates.map(c=>`<p>${esc(c.cause)}<small>${esc(c.confidence)}% confidence · Evidence ${esc(c.citations.join(', '))}</small></p>`).join('')}</details>`:''}
+  ${i.candidates?.length?`<details><summary>Ranked hypotheses</summary>${i.candidates.map(c=>`<p>${esc(c.cause)}<small>${esc(c.confidence)}% heuristic score · Evidence ${esc(c.citations.join(', '))}</small></p>`).join('')}</details>`:''}
   ${i.similar?.length?'<h3>Similar incidents</h3>'+i.similar.map(s=>`<button class="result" data-id="${s.id}">#${s.id} · ${esc(s.title)} ${badge(s.status)}</button>`).join(''):''}
-  ${i.resolved_at?`<h3>Postmortem</h3><p>Resolved in ${fmt((Date.parse(i.resolved_at)-Date.parse(i.created_at))/1000)} seconds. Review recurrence and validate the proposed runbook.</p>`:''}
+  ${i.resolved_at?`<h3>Postmortem</h3>${sandbox?'':'<a class="link" href="/api/incidents/'+i.id+'/postmortem" download="incident-'+i.id+'.json">Download report ↓</a>'}<p>Resolved in ${fmt((Date.parse(i.resolved_at)-Date.parse(i.created_at))/1000)} seconds. Review recurrence and validate the proposed runbook.</p>`:''}
   <h3>Timeline</h3>${i.timeline.map(t=>`<p><small>${new Date(t.time).toLocaleString()}</small>${esc(t.message)}</p>`).join('')}
   ${me.role==='viewer'?'':'<form class="row" id="comment"><input name="message" required maxlength="1500" placeholder="Add a comment…"><button>Post</button></form>'}`)
 }

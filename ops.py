@@ -135,9 +135,9 @@ def _escalate(c, org):
     now = datetime.fromisoformat(stamp())
     for row in c.execute("""SELECT * FROM incidents WHERE org=? AND status='open'
                             AND escalated_at IS NULL""", (org,)).fetchall():
-        minutes = {"P1": 5, "P2": 15, "P3": 60, "P4": 240}[row["severity"]]
+        minutes = {"P0": 1, "P1": 5, "P2": 15, "P3": 60, "P4": 240}[row["severity"]]
         if now - datetime.fromisoformat(row["created_at"]) >= timedelta(minutes=minutes):
-            severity = "P" + str(max(1, int(row["severity"][1]) - 1))
+            severity = "P" + str(max(0, int(row["severity"][1]) - 1))
             c.execute("UPDATE incidents SET severity=?,escalated_at=? WHERE id=?",
                       (severity, stamp(), row["id"]))
             msg = f"Unacknowledged after {minutes} minutes. Escalated to {severity}."
@@ -350,7 +350,7 @@ def postmortem(ident: int, u=viewer):
 
 class Changes(Model):
     status: Literal["open", "acknowledged", "investigating", "resolved"] | None = None
-    severity: Literal["P1", "P2", "P3", "P4"] | None = None
+    severity: Literal["P0", "P1", "P2", "P3", "P4"] | None = None
     assignee: str | None = Field(None, max_length=120)
 
 

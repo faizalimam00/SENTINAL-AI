@@ -87,11 +87,12 @@ export class Sentinel {
       if(path==='/register'){
         await this.limit('register:'+ip,5,900)
         check(!account,'Account unavailable',409)
-        check(field(b.name)&&field(b.org_name,80),'Enter your name and workspace')
+        check(field(b.name)&&(b.invite||field(b.org_name,80)),'Enter your name and workspace')
         const id=(await get('sequence')||0)+1
         writes.sequence=id
         let role='owner',org=id
         if(b.invite){
+          check(field(b.invite,128))
           const inviteKey='invite:'+await digest(b.invite.trim())
           const invite=await get(inviteKey)
           check(invite?.until>Date.now()&&invite.email===email,'Invalid invitation')

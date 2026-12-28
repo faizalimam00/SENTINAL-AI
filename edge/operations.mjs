@@ -1,3 +1,4 @@
+import {margin} from './forest.mjs'
 // Tenant-local operations. The caller authenticates sessions and ingestion keys,
 // and atomically commits the resulting state after a successful request.
 const services = Object.freeze({
@@ -144,6 +145,8 @@ function detect(batches, history, threshold) {
     }
     const cpu = Math.max(...rows.map(r => r.cpu)), memory = Math.max(...rows.map(r => r.memory))
     if (cpu >= 90 || memory >= 90) reasons.push(`Resource pressure (CPU ${cpu}%, memory ${memory}%)`)
+    const score = margin([latency,rate,cpu||34,memory||47])
+    if (score < 0 && (reasons.length || latency >= 300 || Math.max(cpu,memory) >= 80)) reasons.push("Isolation Forest outlier (margin " + score.toFixed(3) + ")")
     if (!reasons.length) continue
     const abnormal = rows.filter(r => r.level !== 'info')
     const examples = abnormal.length ? abnormal : rows
@@ -225,9 +228,9 @@ function refresh(state, now) {
     op.tick = now
   }
   for (const r of op.incidents) {
-    const minutes = {P1:5,P2:15,P3:60,P4:240}[r.severity]
+    const minutes = {P0:1,P1:5,P2:15,P3:60,P4:240}[r.severity]
     if (r.status !== 'open' || r.escalated_at || now - Date.parse(r.created_at) < minutes * 60000) continue
-    r.severity = 'P' + Math.max(1, +r.severity[1] - 1)
+    r.severity = 'P' + Math.max(0, +r.severity[1] - 1)
     r.escalated_at = iso(now)
     note(r, `Unacknowledged after ${minutes} minutes. Escalated to ${r.severity}.`, iso(now))
     notify(state, r, 'Escalation', iso(now))
@@ -262,7 +265,7 @@ function patch(state, row, body, time) {
   const { status, severity, assignee } = body
   check(Object.keys(body).length, 'No changes provided')
   if (status !== undefined) check(['open','acknowledged','investigating','resolved'].includes(status), 'Invalid status')
-  if (severity !== undefined) check(['P1','P2','P3','P4'].includes(severity), 'Invalid severity')
+  if (severity !== undefined) check(['P0','P1','P2','P3','P4'].includes(severity), 'Invalid severity')
   const changes = []
   if (assignee !== undefined) {
     check(assignee === '' || assignee === null || state.members.some(m => m.name === assignee), 'Choose a workspace member')

@@ -44,3 +44,16 @@ class Accounts(TestCase):
         self.assertEqual(t.get('/api/me').status_code,401)
         self.assertEqual(t.post('/api/login',json=self.creds).json()['role'],'owner')
         self.assertEqual(t.post('/api/keys',json={'name':'X'},headers={'X-Sentinel':'0'}).status_code,403)
+
+    def test_backup_restore(self):
+        from maintenance import copy_database
+        import sqlite3
+        from contextlib import closing
+        source=os.environ['SENTINEL_DB']
+        copy_database(source,source+'.backup')
+        with self.assertRaises(FileExistsError):
+            copy_database(source,source+'.backup')
+        copy_database(source+'.backup',source+'.restored',True)
+        with closing(sqlite3.connect(source+'.restored')) as c:
+            self.assertEqual(c.execute('select count(*) from sessions').fetchone()[0],0)
+            self.assertEqual(c.execute('select count(*) from users').fetchone()[0],1)
