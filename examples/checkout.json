@@ -1,0 +1,49 @@
+{
+  "events": [
+    {
+      "trace_id": "example-payment",
+      "span_id": "s1",
+      "parent_id": null,
+      "service": "Gateway",
+      "level": "error",
+      "latency": 3218,
+      "message": "Downstream Order failed"
+    },
+    {
+      "trace_id": "example-payment",
+      "span_id": "s2",
+      "parent_id": "s1",
+      "service": "Auth",
+      "level": "info",
+      "latency": 22,
+      "message": "Validate session"
+    },
+    {
+      "trace_id": "example-payment",
+      "span_id": "s3",
+      "parent_id": "s1",
+      "service": "Order",
+      "level": "error",
+      "latency": 3169,
+      "message": "Downstream Payment failed"
+    },
+    {
+      "trace_id": "example-payment",
+      "span_id": "s4",
+      "parent_id": "s3",
+      "service": "Inventory",
+      "level": "info",
+      "latency": 38,
+      "message": "Stock reserved"
+    },
+    {
+      "trace_id": "example-payment",
+      "span_id": "s5",
+      "parent_id": "s3",
+      "service": "Payment",
+      "level": "error",
+      "latency": 3102,
+      "message": "Provider request timed out"
+    }
+  ]
+}

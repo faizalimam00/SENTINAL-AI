@@ -125,6 +125,25 @@ class Operations(unittest.TestCase):
             for table in ("timeline", "incidents", "events"):
                 self.assertEqual(c.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0], 0)
 
+    def test_readme_checkout_replay(self):
+        from examples.send import checkout
+        token=self.client.post('/api/keys',json={'name':'checkout'}).json()['token']
+        headers={'Authorization':'Bearer '+token}
+        ids=[]
+        for _ in range(2):
+            batch=checkout()
+            response=self.client.post('/api/ingest',headers=headers,json={'events':batch})
+            self.assertEqual(response.status_code,200,response.text)
+            self.assertEqual(response.json()['accepted'],5)
+            incident,=response.json()['incidents']
+            ids.append(incident)
+            trace=self.client.get('/api/traces/'+batch[0]['trace_id']).json()
+            self.assertEqual(len(trace),5)
+        self.assertEqual(ids[0],ids[1])
+        incident=self.client.get('/api/incidents/'+str(ids[0])).json()
+        self.assertEqual(incident['service'],'Payment')
+        self.assertEqual(incident['occurrences'],2)
+
 
 class EngineChecks(unittest.TestCase):
     def test_latency_baseline_and_evidence_validation(self):

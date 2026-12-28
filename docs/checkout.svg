@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="364" viewBox="0 0 1040 364" role="img" aria-labelledby="title desc">
+  <title id="title">Why a Payment timeout appears as a checkout outage</title>
+  <desc id="desc">Of five sample spans, three failed. Payment spent 3102 of 3218 milliseconds waiting for its provider. Gateway and Order reported the downstream failure.</desc>
+  <rect width="1040" height="364" rx="18" fill="#14142b"/>
+  <g font-family="Arial, sans-serif" fill="#f8f7ff">
+    <path transform="translate(30,20)" fill="#9b8dff" d="M18 1 33 7v10q0 12-15 20Q3 29 3 17V7Z"/>
+    <path transform="translate(30,20)" stroke="#181731" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none" d="M8 18h5l3-8 4 15 3-7h5"/>
+    <text x="75" y="48" font-size="25" font-weight="bold">Sentinel<tspan fill="#ad9bff">AI</tspan></text>
+    <text x="1002" y="45" text-anchor="end" letter-spacing="2" fill="#b6b7db" font-size="13">SAMPLE TRACE   /   CHECKOUT</text>
+    <path stroke="#343450" d="M34 76H1006M647 100V334"/>
+    <g fill="#a5a6c5" font-size="12" letter-spacing="1.8"><text x="37" y="111">SERVICE</text><text x="611" text-anchor="end" y="111">DURATION</text></g>
+    <path d="M45 159V235H64M45 191H64M75 248V316H94M75 275H94" stroke="#636284" stroke-width="1.5" fill="none"/>
+    <g font-size="17"><text x="38" y="153">Gateway</text><text x="72" y="197">Auth</text><text x="72" y="240">Order</text><text x="102" y="281">Inventory</text><text x="102" y="322" fill="#ffab93" font-weight="bold">Payment</text></g>
+    <g stroke="#2a2a46" stroke-width="10"><path d="M205 147H525M205 191H525M205 234H525M205 275H525M205 316H525"/></g>
+    <g stroke-width="10"><path d="M205 147H525M205 234H520.13" stroke="#998bff"/><path d="M205 191H207.19M205 275H208.78" stroke="#51d8b5"/><path d="M205 316H513.46" stroke="#ff977e"/></g>
+    <g text-anchor="end" font-size="15" fill="#deddf9"><text x="611" y="153">3,218 ms</text><text x="611" y="197">22 ms</text><text x="611" y="240">3,169 ms</text><text x="611" y="281">38 ms</text><text x="611" y="322" fill="#ffab93">3,102 ms</text></g>
+    <text x="684" y="113" fill="#ffab93" font-size="13" letter-spacing="1.8">P1  /  PAYMENT</text>
+    <g font-weight="bold" font-size="26"><text x="684" y="160">Three errors.</text><text x="684" y="193">One failing dependency.</text></g>
+    <g font-size="16" fill="#c2c3e2"><text x="684" y="232">Payment timed out waiting for its</text><text x="684" y="256">provider. Order and Gateway reported</text><text x="684" y="280">the same failure upstream.</text></g>
+    <text x="684" y="321" fill="#a7a6cd" font-size="13">Parent spans include time spent in child spans.</text>
+  </g>
+</svg>

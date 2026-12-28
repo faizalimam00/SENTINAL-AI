@@ -16,16 +16,6 @@ from playwright.sync_api import sync_playwright, expect
 def origin():
     if '--live' in sys.argv:
         host='https://sentinal-ai.faizalimam580.workers.dev'
-        for _ in range(26):
-            try:
-                with urlopen(host+'/index.html',timeout=6) as response:
-                    if b'content="trace-lab-v1"' in response.read():
-                        break
-            except OSError:
-                pass
-            time.sleep(5)
-        else:
-            raise RuntimeError('Cloudflare release marker not available')
         yield host
         return
     host='http://127.0.0.1:8541'
@@ -52,7 +42,16 @@ def exercise(browser,host):
     errors=[]
     page.on('pageerror',lambda error:errors.append(str(error)))
     page.on('console',lambda msg:print(msg.text) if msg.type=='error' else None)
-    page.goto(host+'/?demo=1#lab')
+    for attempt in range(14 if '--live' in sys.argv else 1):
+        response=page.goto(host+'/?demo=1#lab')
+        if response and not response.ok:
+            raise RuntimeError(f'HTTP {response.status} from {response.url}')
+        if page.locator('meta[name="sentinel-release"][content="trace-lab-v1"]').count():
+            break
+        print('Waiting for Workers rollout',attempt+1, page.title())
+        time.sleep(5)
+    else:
+        raise RuntimeError('Expected release not active')
     expect(page.locator('#analysis h3')).to_contain_text('payment provider')
     expect(page.locator('.spanline')).to_have_count(5)
     page.locator('#scenario').select_option(label='Healthy checkout')

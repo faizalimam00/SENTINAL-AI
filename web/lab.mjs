@@ -119,7 +119,7 @@ export function lab(root){
   function display(index){
     const {findings,spans}=results[index]
     output.innerHTML=`<div class="row wrap"><h2>Investigation</h2><button id="download">Save report</button></div>
-    <select aria-label="Trace" id="traces">${results.map((t,i)=>'<option value="'+i+'" '+(i===index?'selected':'')+'>'+esc(t.id)+' · '+t.findings.length+' alerts</option>').join('')}</select>
+    <select aria-label="Trace" id="traces">${results.map((t,i)=>'<option value="'+i+'" '+(i===index?'selected':'')+'>'+esc(t.id)+' · '+t.findings.length+(t.findings.length===1?' alert':' alerts')+'</option>').join('')}</select>
     ${findings.map(f=>`<section class="finding"><strong>${esc(f.service)} · ${f.severity}</strong>
     <h3>${esc(f.cause)}</h3><small>Evidence</small><ul>${f.evidence.map(x=>'<li>'+esc(x)+'</li>').join('')}</ul>
     <small>Suggested next step</small>${esc(f.recommendation)}</section>`).join('')||'<section class="finding healthy"><strong>No alert triggered</strong><p>This trace stayed below the alert thresholds.</p></section>'}
@@ -138,7 +138,7 @@ export function lab(root){
     catch(e){error.textContent=e.message}
   }
   function load(){
-    field.value=example(get('scenario').value).map(row=>JSON.stringify(row)).join('\n')
+    field.value=JSON.stringify(example(get('scenario').value),null,2)
     run()
   }
   get('scenario').onchange=load

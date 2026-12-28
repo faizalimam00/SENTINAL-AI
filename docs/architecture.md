@@ -2,7 +2,7 @@
 
 ## Request path
 
-The same browser modules talk to either a JavaScript Worker or the local FastAPI service. They never forward telemetry between environments. The explicit demo uses in-memory data on the client. Dashboard refreshes use 15-second polling while visible. Traces link span and parent IDs. Times are stored in UTC and displayed in the browser's locale.
+The same browser modules talk to either a JavaScript Worker or the local FastAPI service. They never forward telemetry between environments. The explicit demo uses temporary browser state and the Worker’s own operations module. Trace lab parses up to 200 spans in the tab without sending the input to the API. The ingestion and simulation data source filters apply to metrics, incidents, logs and handoffs. They do not change authorization or expand retention. Dashboard refreshes use 15-second polling while visible. Traces link span and parent IDs. Times are stored in UTC and displayed in the browser's locale.
 
 | Layer | Local | Hosted preview |
 |---|---|---|
@@ -43,7 +43,7 @@ Approval allows self-approval for a single-person simulation. No arbitrary shell
 
 1. **Foundation.** Modular services, API contracts, fixtures, tests and deployment config. Used browser-native ES modules and SQLite to avoid extra services on a 16 GB laptop. No PostgreSQL, DuckDB, React or Redis dependency.
 2. **Identity.** Registration, sessions, organizations, one-time invitations, five roles, token rotation and audits. No SSO, MFA or password reset.
-3. **Interface.** Dashboard, service dependencies, incident table, filters, theme, command search, notifications and settings.
+3. **Interface.** Dashboard, service dependencies, incident table, shift handoff, local trace lab, span duration charts, source filters, theme, command search, notifications and settings.
 4. **Simulation.** Seven injectable checkout faults plus healthy traffic. Six logical services share one process. There is one active simulation fault per workspace.
 5. **Observability.** JSON ingestion, structured events, resource metrics, traces, redaction and retention. Polling replaces a permanent streaming connection. Redaction is best effort.
 6. **Detection.** Isolation Forest, thresholds, latency baselines, span correlation and fingerprint deduplication. Thresholds need tuning against real data.
