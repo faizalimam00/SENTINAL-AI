@@ -1,5 +1,5 @@
 // Single Durable Object for the bounded public preview. Separate identity and tenant records.
-import {operations} from '../web/engine/operations.mjs'
+import {operations,heartbeat} from '../web/engine/operations.mjs'
 const encoder = new TextEncoder()
 const now = ()=>new Date().toISOString()
 const random = ()=>crypto.randomUUID()+crypto.randomUUID()
@@ -76,7 +76,7 @@ export class Sentinel {
       return reply({ok:true},200,cookie('',0))
     }
     const signing=method==='POST'&&['/register','/login'].includes(path)
-    let user,workspace,token,keyHash
+    let user,workspace,token,keyHash,monitorHash
     if(signing){
       if(!await db.getAlarm())await db.setAlarm(Date.now()+3600000)
       await this.limit('auth:'+ip,25,900)
@@ -115,6 +115,10 @@ export class Sentinel {
       }
       token=random();sessionKey='session:'+await digest(token)
       writes[sessionKey]={...user,until:Date.now()+43200000}
+    }else if(path==='/monitors/heartbeat'&&method==='POST'){
+      monitorHash=await digest(req.headers.get('authorization')?.match(/^Bearer (sam_[a-f0-9-]+)$/)?.[1]||'')
+      user=await get('monitor:'+monitorHash)
+      check(user?.org,'Invalid monitor key',401)
     }else if(path==='/ingest'&&method==='POST'){
       keyHash=await digest(req.headers.get('authorization')?.match(/^Bearer (sai_[a-f0-9-]+)$/)?.[1]||'')
       user=await get('token:'+keyHash)
@@ -125,7 +129,7 @@ export class Sentinel {
     }
     const org=user.org,orgKey='org:'+org
     const s=workspace||await get(orgKey)
-    const member=keyHash?{role:'ingest',email:'SDK',name:'SDK'}:s.members.find(x=>x.id===user.id)
+    const member=monitorHash?{role:"monitor"}:keyHash?{role:'ingest',email:'SDK',name:'SDK'}:s.members.find(x=>x.id===user.id)
     check(member,'Access denied',403)
     const u={...member,org,org_name:s.name,plan:s.plan}
     const can=role=>check(roles.indexOf(u.role)>=roles.indexOf(role),'Insufficient permissions',403)
@@ -136,6 +140,59 @@ export class Sentinel {
       await db.put(writes)
     }
     if(signing){note('session.start');await save();return reply(u,200,cookie(token))}
+    if(monitorHash){
+      const m=s.monitors?.find(r=>r.hash===monitorHash&&r.service===b.service)
+      check(m,'Invalid monitor key or service',401)
+      await this.limit('monitor:'+org+':'+m.id,30)
+      const result=heartbeat(s,m,b)
+      await save()
+      return reply(result)
+    }
+    if(path==='/monitors'||path.startsWith('/monitors/')){
+      const monitors=s.monitors??=[]
+      if(path==='/monitors'&&method==='GET'){
+        can('engineer')
+        await this.limit('monitorList:'+u.id,30)
+        return reply(monitors.map(({hash,...m})=>m))
+      }
+      can('owner')
+      await this.limit('monitorChange:'+u.id,15)
+      if(path==='/monitors'&&method==='POST'){
+        check(typeof b.service==='string'&&/^[A-Za-z][A-Za-z0-9_.-]{0,47}$/.test(b.service),'Invalid service label')
+        check(monitors.length<10&&!monitors.some(m=>m.service===b.service),'Duplicate service or monitor limit reached',409)
+        const token='sam_'+random(),hash=await digest(token)
+        const id=s.monitorCounter=(s.monitorCounter||0)+1
+        monitors.push({hash,id,service:b.service,state:'waiting',mode:'manual',incident:null,approved:0,attempted:0,seen:0,auto:false})
+        writes['monitor:'+hash]={org}
+        note('monitor.created',b.service)
+        await save()
+        return reply({id,token})
+      }
+      const m=monitors.find(r=>path==='/monitors/'+r.id)
+      check(m,'Unknown monitor',404)
+      if(method==='DELETE'){
+        s.monitors=monitors.filter(r=>r!==m)
+        writes['monitor:'+m.hash]={}
+        note('monitor.revoked',m.service)
+      }else{
+        check(method==='PATCH'&&['auto','paused','manual','approve'].includes(b.mode),'Invalid mode')
+        if(b.mode==='approve'){
+          const clock=Date.now()/1000
+          const row=s.ops?.incidents.find(i=>i.id===m.incident&&i.source==='monitor'&&i.service===m.service&&!i.resolved_at)
+          check(m.mode==='manual'&&m.state==='down'&&clock-m.seen<=60&&clock-m.attempted>=600&&
+            b.incident===m.incident&&row,'No recent outage eligible for restart',409)
+          m.approved=clock+60
+          row.timeline.push({message:'Owner approved one restart for 60 seconds',time:now()})
+          row.timeline=row.timeline.slice(-30)
+        }else{
+          m.approved=0
+          m.mode=b.mode
+        }
+        note('monitor.'+b.mode,m.service)
+      }
+      await save()
+      return reply({ok:true})
+    }
     if(keyHash){
       check(s.keys.some(k=>k.hash===keyHash),'Key revoked',401)
       check(Array.isArray(b.events)&&b.events.length>0&&b.events.length<=(s.plan==='free'?100:200),'Invalid batch size')

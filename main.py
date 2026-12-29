@@ -17,6 +17,7 @@ import core
 import accounts
 import integrations
 import ops
+import recovery
 
 
 def housekeeping():
@@ -42,7 +43,7 @@ async def worker(task,delay):
 @asynccontextmanager
 async def lifespan(app):
     with core.db() as c:
-        for module in (core,ops,integrations):
+        for module in (core,ops,integrations,recovery):
             module.init(c)
     housekeeping()
     tasks = [] if os.getenv("SENTINEL_NO_WORKERS")=="1" else [
@@ -91,6 +92,6 @@ def health():
     return {"status":"ok","runtime":"local"}
 
 
-for module in (accounts,ops,integrations):
+for module in (accounts,ops,integrations,recovery):
     app.include_router(module.router)
 app.mount("/",StaticFiles(directory=Path(__file__).parent/"web",html=True))

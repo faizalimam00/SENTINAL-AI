@@ -2,6 +2,7 @@ import {lab,latencyView,saveText} from './lab.mjs'
 import {handoff,responseWindow} from './handoff.mjs'
 let source=''
 const glyphs = {
+  recovery:'M12 2 21 6v6q0 6-9 10Q3 18 3 12V6Z M6 12h3l2-4 2 8 2-4h3',
   lab:'M9 3h6M10 3v7L4 20h16L14 10V3M8 14h8',
   handoff:'M9 4H5v17h14V4h-4M9 2h6v5H9zM8 12h8M8 16h5',
   dashboard:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
@@ -42,7 +43,7 @@ function toast(message) {
 
 const app=$('#app'),modal=$('#modal')
 let me, sandbox, data, page, metric='requests', range=60, revision=0, filter='', search='', logs={}
-const pages={dashboard:'Overview',alert:'Incidents',services:'Services',logs:'Logs',lab:'Trace lab',handoff:'Handoff',settings:'Settings'}
+const pages={dashboard:'Overview',alert:'Incidents',services:'Services',logs:'Logs',lab:'Trace lab',handoff:'Handoff',recovery:'Recovery',settings:'Settings'}
 const metrics={requests:'Requests',latency:'Latency',errors:'Errors'}
 const labels={healthy:'Healthy traffic',pool:'Connection pool exhaustion',timeout:'Payment timeout',memory:'Memory pressure',latency:'Latency spike',inventory:'Inventory failure',deploy:'Bad deployment',dependency:'Dependency outage'}
 const active=()=>data.incidents.filter(i=>i.status!=='resolved')
@@ -114,15 +115,24 @@ async function render(quiet=false){
     $('#count').textContent=active().length||''
     $('[data-act="bell"]').classList.toggle('notice',!!active().length)
     if(page==='lab')return
+    if(page==='recovery'){
+      const {recovery}=await import('./recovery.js')
+      if(seq===revision)return await recovery(main,api,me,!!sandbox,esc,quiet)
+      return
+    }
     if(page==='settings'){
       const {admin}=await import('./admin.js')
       return await admin(main,api,me,!!sandbox)
     }
-    if(!quiet||!$('#content'))main.innerHTML=`<div class="heading row"><h1>${pages[page]}</h1><span class="live">${sandbox?'Demo':'Live'}</span><div class="row actions">${btn('refresh','refresh','Refresh')}${engineer()&&source!=='ingest'?'<button class="primary" data-act="simulate">'+icon('bolt',16)+'Simulate</button>':''}</div></div>
-    ${sandbox?'':'<div class="row sourcebar"><label for="source">Data source</label><select id="source"><option value="">All traffic</option><option value="simulation">Simulator</option><option value="ingest">SDK events</option></select></div>'}
+    if(!quiet||!$('#content'))main.innerHTML=`<div class="heading row"><h1>${pages[page]}</h1><span class="live">${sandbox?'Demo':'Live'}</span><div class="row actions">${btn('refresh','refresh','Refresh')}${engineer()&&(!source||source==='simulation')?'<button class="primary" data-act="simulate">'+icon('bolt',16)+'Simulate</button>':''}</div></div>
+    ${sandbox?'':'<div class="row sourcebar"><label for="source">Data source</label><select id="source"><option value="">All traffic</option><option value="simulation">Simulator</option><option value="ingest">SDK events</option><option value="monitor">Supervised services</option></select></div>'}
     <div id="content"></div>`
     if($('#source'))$('#source').value=source
     if(page==='handoff')handoff(main,data.incidents,me.org_name,saveText,esc)
+    if(source==='monitor'&&!data.series.length&&!data.incidents.length&&page!=='logs'&&page!=='handoff'){
+      $('#content').innerHTML='<div class="card panel stack"><h2>Waiting for health checks</h2><a class="link" href="#recovery">Open Recovery</a></div>'
+      return
+    }
     if(source==='ingest'&&!data.series.length&&!data.incidents.length&&page!=='logs'&&page!=='handoff'){
       $('#content').innerHTML='<div class="card panel stack"><h2>Waiting for SDK events</h2><p>Ask a workspace admin to generate an ingestion key under Settings. Send a sample from a server using the SDK. This view excludes all simulated activity.</p><div class="row wrap"><a class="link" href="#settings">Settings</a><a class="link" href="https://github.com/faizalimam00/SENTINAL-AI/blob/main/docs/integrations.md" target="_blank" rel="noopener">SDK instructions ↗</a></div></div>'
       return
@@ -177,7 +187,7 @@ function overview(){
 const statuses=['open','acknowledged','investigating','resolved']
 function table(rows){
   return rows.length?`<div class="scroll"><table><thead><tr><th>Severity</th><th>Incident</th><th>Service</th><th>Status</th><th>Assignee</th><th>Created</th></tr></thead><tbody>
-  ${rows.map(i=>`<tr data-id="${i.id}"><td>${badge(i.severity)}</td><td><button class="title">${esc(i.title)}</button></td><td>${esc(i.service)}</td><td>${badge(i.status)}</td><td>${i.assignee?avatar(i.assignee)+' '+esc(i.assignee):'Unassigned'}</td><td title="${esc(i.created_at)}">${ago(i.created_at)}</td></tr>`).join('')}</tbody></table></div>`:'<p class="empty">No incidents found'+(!data.incidents.length&&engineer()&&source!=='ingest'?' · <button class="link" data-act="simulate">Simulate a fault to investigate</button>':'')+'</p>'
+  ${rows.map(i=>`<tr data-id="${i.id}"><td>${badge(i.severity)}</td><td><button class="title">${esc(i.title)}</button></td><td>${esc(i.service)}</td><td>${badge(i.status)}</td><td>${i.assignee?avatar(i.assignee)+' '+esc(i.assignee):'Unassigned'}</td><td title="${esc(i.created_at)}">${ago(i.created_at)}</td></tr>`).join('')}</tbody></table></div>`:'<p class="empty">No incidents found'+(!data.incidents.length&&engineer()&&(!source||source==='simulation')?' · <button class="link" data-act="simulate">Simulate a fault to investigate</button>':'')+'</p>'
 }
 function list(quiet){
   if(!quiet||!$('#results'))$('#content').innerHTML=`<section class="card"><div class="row wrap panel"><input type="search" id="find" placeholder="Search incidents…" value="${esc(search)}"><select id="status" aria-label="Status"><option value="">All statuses</option>${options(statuses,filter)}</select></div><div id="results"></div></section>`
@@ -213,7 +223,7 @@ async function inspect(id){
   <strong>Evidence</strong><ol>${i.evidence.map(x=>'<li>'+esc(x)+'</li>').join('')}</ol>
   <strong>Recommended action</strong>${esc(i.recommendation)}
   <div class="row wrap">Remediation ${badge(i.action)}</div>
-  ${me.role!=='viewer'&&i.status!=='resolved'?`<div class="row wrap">${action('investigate','Investigate')}${!engineer()||i.source==='ingest'?'':i.action==='pending'?me.role==='engineer'?'Waiting for admin approval':action('approve','Approve simulation',true)+action('reject','Reject'):action('remediate','Request remediation',true)}</div>`:''}</section>
+  ${me.role!=='viewer'&&i.status!=='resolved'?`<div class="row wrap">${action('investigate','Investigate')}${i.source==='monitor'?'<a class="link" href="#recovery">Open Recovery</a>':!engineer()||i.source==='ingest'?'':i.action==='pending'?me.role==='engineer'?'Waiting for admin approval':action('approve','Approve simulation',true)+action('reject','Reject'):action('remediate','Request remediation',true)}</div>`:''}</section>
   ${i.trace_id?`<p><button class="link" data-trace="${esc(i.trace_id)}">Inspect trace ${esc(i.trace_id)}</button></p>`:''}
   ${i.candidates?.length?`<details><summary>Ranked hypotheses</summary>${i.candidates.map(c=>`<p>${esc(c.cause)}<small>${esc(c.confidence)}% heuristic score · Evidence ${esc(c.citations.join(', '))}</small></p>`).join('')}</details>`:''}
   ${i.similar?.length?'<h3>Similar incidents</h3>'+i.similar.map(s=>`<button class="result" data-id="${s.id}">#${s.id} · ${esc(s.title)} ${badge(s.status)}</button>`).join(''):''}
@@ -239,7 +249,7 @@ document.addEventListener('click',async e=>{
   if(!el)return
   const {act,metric:k,id,service,trace,op}=el.dataset
   try{
-    if(el.tagName==='A'){modal.close();app.className=''}
+    if(el.tagName==='A'){modal.close();app.className='';if(el.hash===location.hash&&page==='recovery')render(true)}
     if(act==='close')modal.close()
     if(act==='menu')app.classList.toggle('expanded')
     if(act==='refresh')await render()

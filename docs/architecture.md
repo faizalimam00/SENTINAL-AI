@@ -25,9 +25,9 @@ Free retention can be set to 1–7 days and Team to 1–90. Cloudflare window ca
 | Analyst | Read logs and traces, comment and investigate |
 | Engineer | Simulate, assign, change severity and status, request simulated recovery |
 | Admin | Approve or reject, manage keys, integrations, retention and members, inspect audit log, export |
-| Owner | Change the simulated plan |
+| Owner | Manage real recovery policies and change the simulated plan |
 
-Approval allows self-approval for a single-person simulation. No arbitrary shell, real service restart, or real payment operation exists. A session is scoped to its workspace. Ingestion tokens cannot use dashboard routes. Invite codes expire after 24 hours. Use a new email address per invited member. These are local account identifiers, not verified identities.
+Approval allows self-approval for a single-person simulation. Owners can separately pair a [process supervisor](recovery.md). The host can restart only its own foreground child. A session is scoped to its workspace. Ingestion tokens cannot use dashboard routes. Invite codes expire after 24 hours. Use a new email address per invited member. These are local account identifiers, not verified identities.
 
 | Endpoint group | Limit |
 |---|---|
@@ -49,7 +49,7 @@ Approval allows self-approval for a single-person simulation. No arbitrary shell
 6. **Detection.** Isolation Forest, thresholds, latency baselines, span correlation and fingerprint deduplication. Thresholds need tuning against real data.
 7. **Investigation.** Ranked causes, numbered evidence, similar incidents, optional local model validation. Scores are heuristic. Retrieval is by service and incident fingerprint, without a vector database.
 8. **Incident response.** Assignment, P0–P4 severity, comments, timeline, postmortems, escalation and mean duration metrics. Unacknowledged incidents escalate once after 1, 5, 15, 60 or 240 minutes. Detection time starts at receipt. The hosted preview processes escalation on access.
-9. **Recovery.** Request, approval, probe verification and rollback against a matching simulated revision. Deterministic stages handle diagnosis and recovery without autonomous production agents.
+9. **Recovery.** Request, approval, probe verification and rollback against a matching simulated revision. A separate host supervisor checks one real process, restarts it under explicit policy and reports verification or lockout.
 10. **Integrations.** HTTP API, two server-side SDKs and local delivery adapters. Provider tests use mock transports. No provider credentials ship with the repository.
 11. **Workspace administration.** Quota tiers, retention, local AI toggle, key control, export and usage history. Billing is simulated. The cloud preview has no external integrations or billing.
 12. **Release.** Regression, tenancy, recovery and bounded load checks, Worker deployment, local backup and restore. Production gates still include independent security review, identity verification, production data evaluation, off-site hosted backups, tenant sharding, longer load trials, operational monitoring and incident response ownership.

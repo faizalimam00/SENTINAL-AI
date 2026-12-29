@@ -453,3 +453,63 @@ export function analyzeTrace(input,threshold=10) {
     return {id,spans,findings}
   })
 }
+
+// Called by the authenticated Worker for one pre-registered monitor only.
+// The host independently checks health. No executable, arguments or URL are returned.
+export function heartbeat(state,monitor,body,now=Date.now()){
+  fields(body,['state','service','auto'])
+  check(['healthy','down','failed'].includes(body.state)&&
+    (body.auto===undefined||typeof body.auto==='boolean'),'Invalid monitor state')
+  const time=iso(now), op=refresh(state,now), service=monitor.service
+  const previous=monitor.state
+  let restart=false, status=body.state
+  monitor.seen=now/1000
+  monitor.auto=!!body.auto
+  let row=op.incidents.find(i=>i.id===monitor.incident&&i.source==='monitor'&&i.service===service&&!i.resolved_at)
+  const audit=event=>state.audit.unshift({event:'monitor.'+event,detail:service,actor:'monitor:'+service,time})
+  const span={service,trace_id:uuid(),latency:0,message:'Three failed local health checks',level:'error'}
+  if(status==='healthy'){
+    record(state,[{...span,message:'Three successful local health checks',level:'info'}],'monitor',time,false)
+    if(row){
+      row.action=row.action==='restarting'?'verified':'recovered'
+      note(row,'Three successful health checks · '+row.action,time)
+      resolve(state,row,time)
+      audit(row.action)
+    }
+    monitor.approved=0
+    monitor.incident=null
+  }else{
+    if(!row){
+      monitor.approved=0
+      monitor.incident=record(state,[span],'monitor',time).incidents[0]
+      row=op.incidents.find(i=>i.id===monitor.incident)
+      row.title=service+' · Health check failed'
+      row.cause='The supervised process stopped responding.'
+      row.recommendation='Inspect the service logs and review restart policy in Recovery.'
+    }
+    row.last_seen=time
+    const elapsed=monitor.seen-monitor.attempted
+    if(status==='failed'||previous==='failed'||(previous==='restarting'&&elapsed>180)){
+      if(previous!=='failed'){
+        note(row,'Recovery failed or timed out. Automatic retries locked until healthy.',time)
+        audit('failed')
+      }
+      status='failed'
+      monitor.approved=0
+      row.action='failed'
+    }else if(previous==='restarting'){
+      status='restarting'
+    }else if(elapsed>=600&&((monitor.mode==='manual'&&monitor.approved>monitor.seen)||
+        (monitor.mode==='auto'&&monitor.auto))){
+      restart=true
+      monitor.attempted=monitor.seen
+      monitor.approved=0
+      status=row.action='restarting'
+      note(row,'One supervised restart authorized · '+monitor.mode,time)
+      audit('restart')
+    }
+  }
+  monitor.state=status
+  bound(op)
+  return {restart,state:status,mode:monitor.mode,incident:monitor.incident}
+}

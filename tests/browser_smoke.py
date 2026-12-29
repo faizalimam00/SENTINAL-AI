@@ -46,7 +46,7 @@ def exercise(browser,host):
         response=page.goto(host+'/?demo=1#lab')
         if response and not response.ok:
             raise RuntimeError(f'HTTP {response.status} from {response.url}')
-        if page.locator('meta[name="sentinel-release"][content="trace-lab-v1"]').count():
+        if page.locator('meta[name="sentinel-release"][content="recovery-v1"]').count():
             break
         print('Waiting for Workers rollout',attempt+1, page.title())
         time.sleep(5)
@@ -89,6 +89,22 @@ def exercise(browser,host):
         expect(page.locator('main')).to_contain_text('Waiting for SDK events')
         page.locator('#source').select_option('simulation')
         expect(page.locator('.kpi')).to_have_count(4)
+        page.locator('nav a[href="#recovery"]').click()
+        page.get_by_label('Service label').fill('shop')
+        page.get_by_role('button',name='Create monitor').click()
+        expect(page.locator('#secret p')).to_contain_text('sam_')
+        page.get_by_role('button',name='Hide key').click()
+        page.on("dialog",lambda d:d.accept())
+        page.get_by_role('button',name='Enable auto').click()
+        expect(page.locator('#monitors')).to_contain_text('Automatic recovery needs')
+        page.get_by_role('button',name='Pause').click()
+        expect(page.locator('#monitors')).to_contain_text('paused')
+        page.get_by_role('button',name='Revoke key').click()
+        expect(page.locator('#monitors')).to_contain_text('No supervised services')
+    else:
+        page.goto(host+'/?demo=1#recovery')
+        expect(page.locator('main')).to_contain_text('Supervised services')
+        assert page.request.get(host+'/api/monitors').status==401
     assert not errors,errors
     print('Browser workflow passed')
 

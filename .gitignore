@@ -11,3 +11,5 @@ node_modules/
 coverage/
 .dev.vars*
 .pytest_cache/
+.recovery-once
+.recovery-once-*

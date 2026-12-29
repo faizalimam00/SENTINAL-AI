@@ -21,7 +21,13 @@ SentinelAI follows parent and child spans, groups repeated errors into incidents
 
 Follow the steps within the app to keep your progress. Opening a new demo link or reloading starts a fresh in-memory workspace. The demo and Cloudflare backend run the [same detection and recovery code](web/engine/operations.mjs).
 
-**Public preview.** Use synthetic data, a test email and a unique password. There is no email verification or password recovery. Never submit customer records, real credentials or production telemetry. Only simulated services can be changed. No payment is collected.
+**Public preview.** Use synthetic data, a test email and a unique password. There is no email verification or password recovery. Never submit customer records, real credentials or production telemetry. The optional supervisor can restart a real process that you launch under it. Use a disposable service to evaluate this feature. No payment is collected.
+
+## Recover a real process
+
+[Open Recovery](https://sentinal-ai.faizalimam580.workers.dev/#recovery) in an owner workspace. Create a monitor, save the one-time key, and run the setup command on the host. A small HTTP service included in the repo exits once so you can observe an actual process restart, a new PID and three successful HTTP probes. Choose manual approval or explicitly enable automatic mode on both the host and dashboard.
+
+[Recovery setup, failure handling and limits](docs/recovery.md) · [Supervisor](supervisor.py) · [Test service](examples/recovery_service.py)
 
 ## Bring a trace
 
@@ -76,7 +82,7 @@ flowchart TD
 - **Correlation** uses span relationships to suppress upstream symptoms. A normalized error fingerprint groups recurrences by workspace, service and source. Trace lab scores each trace separately, without a stored historical baseline.
 - **Diagnosis** ranks known signatures with evidence references. Unfamiliar errors remain unconfirmed. Scores are heuristic and are not calibrated probabilities.
 - **Optional model review** uses a loopback Ollama model named in `SENTINEL_OLLAMA_MODEL` when the local edition is running. Its response must reference an existing candidate and supporting evidence. A busy or unavailable model falls back to the deterministic ranking.
-- **Approval** is limited to a matching simulation revision. Replacing a simulation invalidates previous pending requests. No model can execute commands against your infrastructure.
+- **Simulation approval** is bound to the current revision. Real restarts use a separate owner policy and scoped monitor credential. Replacing a simulation invalidates previous pending requests. No model can execute commands against your infrastructure.
 
 ## Choose a runtime
 
@@ -84,8 +90,8 @@ flowchart TD
 |---|---|---|---|
 | Storage | Temporary tab state | SQLite-backed Durable Object | SQLite with WAL |
 | Detection | 16-tree JavaScript model | 16-tree JavaScript model | 48-tree scikit-learn model |
-| Telemetry | Simulated | Simulator and ingestion keys | Simulator and ingestion keys |
-| Recovery | Simulation only | Simulation only | Simulation only |
+| Telemetry | Simulated | Simulator, SDK and supervisor | Simulator, SDK and supervisor |
+| Recovery | Simulation only | Supervised restarts and simulation | Supervised restarts and simulation |
 | Notifications | In-memory history | Workspace delivery history | Persistent outbox and optional providers |
 | Model review | Evidence rules | Evidence rules | Evidence rules and optional Ollama |
 

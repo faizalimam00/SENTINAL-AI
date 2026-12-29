@@ -57,3 +57,33 @@ await req('me',undefined,401)
 cookie=owner
 assert.equal((await req('me')).role,'owner')
 console.log('Worker auth, RBAC, isolation, SDK and verification passed')
+
+// A monitor credential can only report its own service state.
+const monitor=await req('monitors',{service:'cart'})
+const path='monitors/'+monitor.id
+const monitorHeaders={authorization:'Bearer '+monitor.token}
+const beat=(state='down',auto=false)=>req('monitors/heartbeat',{state,service:'cart',auto},200,'POST',monitorHeaders)
+await req('monitors/heartbeat',{state:'down',service:'cart'},401,'POST',auth)
+await req('monitors/heartbeat',{state:'down',service:'wrong'},401,'POST',monitorHeaders)
+assert.equal((await beat()).restart,false)
+let mon=(await req('monitors'))[0]
+assert.equal(mon.hash,undefined)
+await req(path,{mode:'approve',incident:mon.incident+1},409,'PATCH')
+await req(path,{mode:'approve',incident:mon.incident},200,'PATCH')
+assert.equal((await beat()).restart,true)
+assert.equal((await beat()).restart,false)
+await beat('healthy')
+assert.equal((await req('incidents/'+mon.incident)).action,'verified')
+await req(path,{mode:'auto'},200,'PATCH')
+assert.equal((await beat('down',true)).restart,false)
+await req(path,{},200,'DELETE')
+await req('monitors/heartbeat',{state:'down',service:'cart'},401,'POST',monitorHeaders)
+const next=await req('monitors',{service:'checkout'})
+const creds={authorization:'Bearer '+next.token}
+const nextBeat=(state,auto)=>req('monitors/heartbeat',{service:'checkout',state,auto},200,'POST',creds)
+await req('monitors/'+next.id,{mode:'auto'},200,'PATCH')
+assert.equal((await nextBeat('down',false)).restart,false)
+assert.equal((await nextBeat('down',true)).restart,true)
+assert.equal((await nextBeat('failed',true)).state,'failed')
+assert.equal((await nextBeat('down',true)).restart,false)
+console.log('Real recovery authorization and lockout passed')

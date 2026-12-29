@@ -22,6 +22,8 @@ def copy_database(source, destination, restore=False):
                 raise ValueError("Failed integrity check")
             if restore:
                 with out:
+                    if out.execute("SELECT 1 FROM sqlite_master WHERE name='monitors'").fetchone():
+                        out.execute("DELETE FROM monitors")
                     for table in ('sessions','tokens','invites'):
                         out.execute(f"delete from {table}")
     except Exception:
