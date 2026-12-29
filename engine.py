@@ -23,7 +23,7 @@ def forest():
 
 
 def detect(events, baseline, threshold):
-    """Score a batch per service, then suppress upstream symptoms of a traced failure."""
+    """Score services, remove propagated spans, then select service representatives."""
     grouped = defaultdict(list)
     for event in events:
         grouped[event["service"]].append(event)
@@ -34,7 +34,8 @@ def detect(events, baseline, threshold):
         rate = round(100 * errors / len(rows), 2)
         cpu, memory = (max((e.get(k) or 0 for e in rows), default=0) for k in ("cpu", "memory"))
         history = baseline.get(service, [])
-        z = (latency - mean(history)) / max(pstdev(history), 15) if len(history) >= 8 else 0
+        avg, spread = (mean(history), max(pstdev(history), 15)) if len(history) >= 8 else (0, 15)
+        z = (latency - avg) / spread if len(history) >= 8 else 0
         reasons = []
         if errors and rate >= threshold:
             reasons.append(f"Error rate {rate}% ({errors}/{len(rows)})")
@@ -44,24 +45,48 @@ def detect(events, baseline, threshold):
             reasons.append(f"Latency spike {latency} ms ({z:.1f}σ above baseline)")
         if memory >= 90 or cpu >= 90:
             reasons.append(f"Resource pressure (CPU {cpu}%, memory {memory}%)")
-        records.append((service, rows, [latency, rate, cpu or 34, memory or 47], reasons))
+        records.append((service, rows, [latency, rate, cpu or 34, memory or 47], reasons,
+                        len(history) >= 8, avg, spread))
     if not records:
         return []
     scores = forest().decision_function([r[2] for r in records])
-    suspects = []
-    for (service, rows, metrics, reasons), score in zip(records, scores):
+    suspects, parents = [], set()
+    for (service, rows, metrics, reasons, has_baseline, avg, spread), score in zip(records, scores):
         if score < 0 and (reasons or metrics[0] >= 300 or max(metrics[2:]) >= 80):
             reasons.append(f"Isolation Forest outlier (margin {score:.3f})")
         if not reasons:
             continue
-        abnormal = [r for r in rows if r["level"] != "info"] or rows
-        example = max(abnormal, key=lambda r: r["latency"])
-        suspects.append(dict(service=service, reasons=reasons, metrics=metrics, sample=example,
-                             parents={(r["trace_id"], r.get("parent_id")) for r in abnormal}))
-    parents = set().union(*(s["parents"] for s in suspects))
-    roots = [s for s in suspects if not s["sample"].get("span_id") or
-             (s["sample"]["trace_id"], s["sample"]["span_id"]) not in parents]
-    return roots or suspects
+        # Filter at span level before collapsing repeated services. A healthy
+        # sibling is not evidence of a causal propagation relationship.
+        for sample in rows:
+            latency = sample["latency"]
+            pressure = max(sample.get("cpu") or 0, sample.get("memory") or 0)
+            spike = has_baseline and latency >= 180 and (latency - avg) / spread >= 4
+            if not (sample["level"] != "info" or latency >= 750 or spike or pressure >= 90 or
+                    (score < 0 and (latency >= 300 or pressure >= 80))):
+                continue
+            if sample.get("parent_id"):
+                parents.add((sample["trace_id"], sample["parent_id"]))
+            suspects.append(dict(service=service, reasons=reasons, metrics=metrics, sample=sample))
+
+    def is_root(match):
+        row = match["sample"]
+        return not row.get("span_id") or (row["trace_id"], row["span_id"]) not in parents
+
+    # If a malformed trace contains only cycles, retain its candidates rather
+    # than silently discarding it because some other trace has a valid root.
+    root_traces = {m["sample"]["trace_id"] for m in suspects if is_root(m)}
+    by_service = {}
+    for match in suspects:
+        row = match["sample"]
+        if row["trace_id"] in root_traces and not is_root(match):
+            continue
+        previous = by_service.get(match["service"])
+        priority = (row["level"] != "info", row["latency"])
+        if previous is None or priority >= (previous["sample"]["level"] != "info",
+                                            previous["sample"]["latency"]):
+            by_service[match["service"]] = match
+    return list(by_service.values())
 
 
 def fingerprint(message):
@@ -69,13 +94,15 @@ def fingerprint(message):
 
 
 def rank(service, evidence):
-    """Only assert signatures present in retained, tenant-scoped observations."""
+    """Use only signatures and runbooks belonging to the implicated service."""
     candidates = []
     for key, rule in FAULTS.items():
+        if service != rule.service:
+            continue
         hits = [i for i, line in enumerate(evidence, 1) if rule.signature.lower() in line.lower()]
         if hits:
             candidates.append(dict(cause=rule.cause, recommendation=rule.remedy,
-                                   confidence=94 if service == rule.service else 63,
+                                   confidence=94,
                                    citations=hits, runbook=key))
     candidates.sort(key=lambda item: -item["confidence"])
     candidates.append(dict(cause=f"{service} performance or availability regression. Trigger unconfirmed.",

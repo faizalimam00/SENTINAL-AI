@@ -106,9 +106,11 @@ function rank(service, evidence) {
   const candidates = []
   for (const [runbook, rule] of Object.entries(faults)) {
     const [target, signature] = rule
+    // A signature alone cannot justify another service's cause or runbook.
+    if (target !== service) continue
     const [cause, recommendation] = rule.slice(5)
     const citations = evidence.flatMap((line, i) => line.toLowerCase().includes(signature.toLowerCase()) ? [i+1] : [])
-    if (citations.length) candidates.push({ runbook, cause, recommendation, citations, confidence: target === service ? 94 : 63 })
+    if (citations.length) candidates.push({ runbook, cause, recommendation, citations, confidence: 94 })
   }
   candidates.sort((a,b) => b.confidence - a.confidence)
   candidates.push({ cause: service + ' performance or availability regression. Trigger unconfirmed.',
@@ -135,27 +137,47 @@ function detect(batches, history, threshold) {
     const latency = rows.map(r => r.latency).sort((a,b) => a-b)[Math.ceil(rows.length * .95)-1]
     const { errors } = aggregate(rows), rate = +(100 * errors / rows.length).toFixed(2)
     const reasons = []
+    const baseline = (history.get(service) || []).slice(0,60).map(r => r.latency)
+    const avg = mean(baseline), deviation = Math.sqrt(mean(baseline.map(x => (x-avg)**2)))
+    const zScore = value => (value - avg) / Math.max(15, deviation)
+    const spikes = value => value >= 180 && baseline.length >= 8 && zScore(value) >= 4
     if (errors && rate >= threshold) reasons.push(`Error rate ${rate}% (${errors}/${rows.length})`)
     if (latency >= 750) reasons.push(`p95 latency ${latency} ms`)
-    else if (latency >= 180) {
-      const baseline = (history.get(service) || []).slice(0,60).map(r => r.latency)
-      const avg = mean(baseline), deviation = Math.sqrt(mean(baseline.map(x => (x-avg)**2)))
-      const z = (latency - avg) / Math.max(15, deviation)
-      if (baseline.length >= 8 && z >= 4) reasons.push(`Latency spike ${latency} ms (${z.toFixed(1)}σ above baseline)`)
-    }
+    else if (spikes(latency)) reasons.push(`Latency spike ${latency} ms (${zScore(latency).toFixed(1)}σ above baseline)`)
     const cpu = Math.max(...rows.map(r => r.cpu)), memory = Math.max(...rows.map(r => r.memory))
     if (cpu >= 90 || memory >= 90) reasons.push(`Resource pressure (CPU ${cpu}%, memory ${memory}%)`)
     const score = margin([latency,rate,cpu||34,memory||47])
     if (score < 0 && (reasons.length || latency >= 300 || Math.max(cpu,memory) >= 80)) reasons.push("Isolation Forest outlier (margin " + score.toFixed(3) + ")")
     if (!reasons.length) continue
-    const abnormal = rows.filter(r => r.level !== 'info')
-    const examples = abnormal.length ? abnormal : rows
-    for (const r of examples) if (r.parent_id) parents.add(r.trace_id + '/' + r.parent_id)
-    const sample = examples.reduce((a,b) => a.latency >= b.latency ? a : b)
-    suspects.push({ service, sample, reasons, score, severity: rate >= 50 || latency >= 2500 ? 'P1' : 'P2' })
+
+    // Preserve each abnormal span until causal filtering is complete. In
+    // particular, a slow propagated span must not hide an independent sibling
+    // belonging to the same service. Healthy siblings are not causal evidence.
+    const examples = rows.filter(r => r.level !== 'info' || r.latency >= 750 ||
+      spikes(r.latency) || r.cpu >= 90 || r.memory >= 90 ||
+      (score < 0 && (r.latency >= 300 || Math.max(r.cpu,r.memory) >= 80)))
+    for (const sample of examples) {
+      if (sample.parent_id) parents.add(sample.trace_id + '/' + sample.parent_id)
+      suspects.push({ service, sample, reasons, score, severity: rate >= 50 || latency >= 2500 ? 'P1' : 'P2' })
+    }
   }
-  const roots = suspects.filter(({sample:r}) => !parents.has(r.trace_id + '/' + r.span_id))
-  return roots.length ? roots : suspects
+  // Filter propagated spans, not one representative from each service. For
+  // cyclic/malformed traces, retain candidates rather than silencing the trace.
+  const roots = suspects.filter(({sample:r}) => !r.span_id || !parents.has(r.trace_id + '/' + r.span_id))
+  const rootTraces = new Set(roots.map(r => r.sample.trace_id))
+  const rootCandidates = suspects.filter(r => !rootTraces.has(r.sample.trace_id)).concat(roots)
+  // Retain the existing one-finding-per-service contract only AFTER filtering.
+  // Prefer explicit error/warning evidence to a slow info span, then latency.
+  const byService = new Map()
+  for (const candidate of rootCandidates) {
+    const previous = byService.get(candidate.service)
+    const explicit = candidate.sample.level !== 'info', priorExplicit = previous?.sample.level !== 'info'
+    if (!previous || (explicit && !priorExplicit) ||
+      (explicit === priorExplicit && candidate.sample.latency >= previous.sample.latency)) {
+      byService.set(candidate.service, candidate)
+    }
+  }
+  return [...byService.values()]
 }
 
 function note(row, message, time) {
