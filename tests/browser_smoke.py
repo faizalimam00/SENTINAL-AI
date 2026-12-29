@@ -42,13 +42,13 @@ def exercise(browser,host):
     errors=[]
     page.on('pageerror',lambda error:errors.append(str(error)))
     page.on('console',lambda msg:print(msg.text) if msg.type=='error' else None)
-    for attempt in range(14 if '--live' in sys.argv else 1):
-        response=page.goto(host+'/?demo=1#lab')
+    for attempt in range(24 if '--live' in sys.argv else 1):
+        response=page.reload() if attempt else page.goto(host+'/?demo=1#lab')
         if response and not response.ok:
             raise RuntimeError(f'HTTP {response.status} from {response.url}')
-        if page.locator('meta[name="sentinel-release"][content="recovery-v1"]').count():
+        if page.locator('meta[name="sentinel-release"][content="recovery-v2"]').count():
             break
-        print('Waiting for Workers rollout',attempt+1, page.title())
+        print('Waiting for Workers rollout',attempt+1, page.title(),page.locator('meta[name="sentinel-release"]').get_attribute('content'),flush=True)
         time.sleep(5)
     else:
         raise RuntimeError('Expected release not active')

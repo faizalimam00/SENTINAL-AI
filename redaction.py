@@ -17,7 +17,7 @@ _RULES = [
     (r"\b[\w.+-]+@[\w.-]+\.[\w-]+\b", MASK),
     (r"\b(?:\d[ -]?){12,18}\d\b|\b\d{3}-\d{2}-\d{4}\b", MASK),
     (r"\b(?:\d{1,3}\.){3}\d{1,3}\b", MASK),
-    (r"\b(?:sk-|sai_|gh[pousr]_|AKIA|eyJ)[\w.\-]{12,}", MASK),
+    (r"\b(?:sk-|sam_|sai_|gh[pousr]_|AKIA|eyJ)[\w.\-]{12,}", MASK),
 ]
 RULES = [(re.compile(pattern, re.I | re.S), replacement) for pattern, replacement in _RULES]
 

@@ -92,3 +92,33 @@ class Recovery(TestCase):
         self.assertFalse(runner.recover(permit,3,.05))
         self.beat(runner.pending)
         self.assertEqual(self.t.get('/api/incidents/'+str(permit['incident'])).json()['action'],'verified')
+
+    def test_monitor_key_masking_and_permissions(self):
+        from redaction import redact
+        self.assertEqual(redact(self.key),'[REDACTED]')
+        email='admin@example.invalid'
+        invite=self.t.post('/api/invites',json={'email':email,'role':'admin'}).json()['token']
+        self.t.post('/api/register',json=dict(self.creds,email=email,invite=invite)).raise_for_status()
+        self.assertNotIn(self.key,self.t.get('/api/monitors').text)
+        self.assertEqual(self.mode('auto').status_code,403)
+        self.assertEqual(self.t.delete(self.path).status_code,403)
+
+    def test_local_auto_opt_in_and_failed_launch_lockout(self):
+        with closing(socket.socket()) as sock:
+            sock.bind(('127.0.0.1',0))
+            port=sock.getsockname()[1]
+        runner=Supervisor('http://127.0.0.1:8000',self.key,'demo',
+                          f'http://127.0.0.1:{port}/health',[sys.executable,'-c','raise SystemExit(1)'])
+        self.addCleanup(runner.client.close)
+        self.addCleanup(runner.stop)
+        permission={'mode':'auto','state':'restarting','restart':True}
+        self.assertFalse(runner.recover(permission))
+        self.assertIsNone(runner.process)
+        runner.auto=True
+        self.assertFalse(runner.recover(permission,2,.05))
+        self.assertEqual(runner.pending,'failed')
+        self.assertTrue(runner.locked)
+        original=runner.process
+        runner.last_attempt=float('-inf')
+        self.assertFalse(runner.recover(permission))
+        self.assertIs(original,runner.process)

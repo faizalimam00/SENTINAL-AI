@@ -37,14 +37,17 @@ const key=await req('keys',{name:'SDK'})
 const {keys}=await req('settings')
 assert.equal(keys[0].hash,undefined)
 const auth={authorization:'Bearer '+key.token}
-const batch={events:[{service:'test',message:'ok'}]}
+const batch={events:[{service:'test',message:'sam_1234567890abcdef1234567890abcdef'}]}
 await req('ingest',batch,200,'POST',auth)
+assert.equal((await req('logs?service=test'))[0].message,'[REDACTED]')
 await req('keys/'+keys[0].id,{},200,'DELETE')
 await req('ingest',batch,401,'POST',auth)
 const email='viewer@example.org'
 const {token}=await req('invites',{email,role:'viewer'})
 await req('register',{...user,email,invite:token})
 await req('settings',undefined,403)
+await req('monitors',{service:'demo'},403)
+await req('monitors',undefined,403)
 await req('logs',undefined,403)
 await req('simulate',{fault:'pool'},403)
 await req('register',{...user,email:'other@example.org'})

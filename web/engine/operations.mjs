@@ -76,7 +76,7 @@ function redact(text) {
     .replace(/\b[\w-]*(?:password|passwd|pwd|secret|token|api[-_ ]?key|authorization|cookie|credential|private[-_ ]?key|card[-_ ]?(?:number|no)|cvv|ssn|email|phone)[\w-]*["']?\s*[:=]\s*(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s&,;}]+)/gi, mask)
     .replace(/\b[\w.+-]+@[\w.-]+\.[\w-]+\b/g, mask)
     .replace(/\b(?:\d[ -]?){12,18}\d\b|\b\d{3}-\d{2}-\d{4}\b|\b(?:\d{1,3}\.){3}\d{1,3}\b/g, mask)
-    .replace(/\b(?:sk-|sai_|gh[pousr]_|AKIA|eyJ)[\w.\-]{12,}/gi, mask)
+    .replace(/\b(?:sk-|sam_|sai_|gh[pousr]_|AKIA|eyJ)[\w.\-]{12,}/gi, mask)
 }
 
 function fields(obj, keys) {
